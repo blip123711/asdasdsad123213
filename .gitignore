@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+# free-to-refetch caches and bulky raw responses (never committed)
+data/cache/
+data/raw_odds/
+# secrets must never be committed
+.env
+*.key
