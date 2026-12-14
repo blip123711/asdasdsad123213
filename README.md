@@ -20,7 +20,7 @@ cached and never repeated. Extra flags pass through:
 
 Outputs:
 
-- `data/lines_<start>_<end>.csv` every book's line and price at each snapshot
+- `data/lines_<start>_<end>.csv` every book's line and price at each snapshot (written as `.csv.gz` if it would exceed 40 MB). Commit this file: a later run reads it and never pays again for lines it already holds.
 - `out/scorecard_<start>_<end>/summary.md` the scorecard, plus CSVs behind each table
 
 ## The API key

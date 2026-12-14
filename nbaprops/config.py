@@ -42,8 +42,19 @@ REFIT_DAYS = 14       # walk-forward refit cadence
 OOS_START = "2025-10-21"  # first date with out-of-sample predictions
 
 
+# GitHub warns at 50 MB and rejects at 100 MB; above this the lines file is gzipped
+MAX_PLAIN_CSV_BYTES = 40_000_000
+
+
 def lines_path(start: str = START, end: str = END) -> Path:
     return DATA / f"lines_{start}_{end}.csv"
+
+
+def lines_file(start: str = START, end: str = END) -> Path | None:
+    """The lines file that exists on disk (plain or gzipped), if any."""
+    plain = lines_path(start, end)
+    gz = plain.with_name(plain.name + ".gz")
+    return plain if plain.exists() else gz if gz.exists() else None
 
 
 def scorecard_dir(start: str = START, end: str = END) -> Path:

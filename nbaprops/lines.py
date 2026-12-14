@@ -70,19 +70,42 @@ def _match_events(day: str, games_day: pd.DataFrame) -> tuple[list[dict], list[s
     return matched, missing
 
 
+def _done_in_csv(start: str, end: str) -> set[tuple[str, str]]:
+    """(game_id, snapshot) pairs already present in the lines CSV.
+
+    The raw cache lives on local disk and can vanish between sessions; the CSV
+    is committed. Treating its contents as done means a fresh checkout never
+    pays twice for lines it already has."""
+    f = config.lines_file(start, end)
+    if f is None:
+        return set()
+    try:
+        d = pd.read_csv(f, usecols=["game_id", "snapshot"], dtype=str)
+    except (ValueError, pd.errors.EmptyDataError):
+        return set()
+    return set(zip(d.game_id, d.snapshot))
+
+
 def plan(start: str, end: str, markets: list[str], snapshots: dict[str, int], regions: list[str]) -> dict:
     """What a pull would cost, counting only calls that are not already cached. Spends nothing."""
     games = window_games(start, end)
     per_call = 10 * len(markets) * len(regions)
     event_lists_todo, odds_calls_todo, odds_calls_cached = 0, 0, 0
+    done = _done_in_csv(start, end)
     for day, gd in games.groupby("game_date"):
+        need = [(gid, snap) for gid in gd.game_id for snap in snapshots if (gid, snap) not in done]
+        odds_calls_cached += len(gd) * len(snapshots) - len(need)
+        if not need:
+            continue
         if not _events_file(day).exists():
             event_lists_todo += 1
-            odds_calls_todo += len(gd) * len(snapshots)
+            odds_calls_todo += len(need)
             continue
         matched, _ = _match_events(day, gd)
         for m in matched:
             for snap in snapshots:
+                if (m["game_id"], snap) in done:
+                    continue
                 if _odds_file(snap, m["event_id"]).exists():
                     odds_calls_cached += 1
                 else:
@@ -117,8 +140,12 @@ def pull(start: str, end: str, markets: list[str], snapshots: dict[str, int], re
         print(msg, file=sys.stderr, flush=True)
 
     log(f"[pull] {len(games)} games {start}..{end}; credits left {client.remaining}")
+    done = _done_in_csv(start, end)
     try:
         for day, gd in games.groupby("game_date"):
+            if all((gid, snap) in done for gid in gd.game_id for snap in snapshots):
+                stats["skipped_cached"] += len(gd) * len(snapshots)
+                continue
             f = _events_file(day)
             if not f.exists():
                 d0 = dt.datetime.fromisoformat(day).replace(tzinfo=ET)
@@ -135,7 +162,7 @@ def pull(start: str, end: str, markets: list[str], snapshots: dict[str, int], re
                 tip = _parse(m["commence_time"])
                 for snap, mins_before in snapshots.items():
                     of = _odds_file(snap, m["event_id"])
-                    if of.exists():
+                    if of.exists() or (m["game_id"], snap) in done:
                         stats["skipped_cached"] += 1
                         continue
                     asked = _iso(tip - dt.timedelta(minutes=mins_before))
@@ -221,13 +248,33 @@ def build_csv(start: str, end: str, snapshots: dict[str, int]) -> pd.DataFrame:
         "book", "market", "stat", "player", "line", "over_price", "under_price", "book_update",
     ]
     df = pd.DataFrame(rows, columns=cols)
+    out = config.lines_path(start, end)
+    prev = config.lines_file(start, end)
+    if prev is not None:
+        # keep rows whose raw responses are no longer on this disk
+        try:
+            old = pd.read_csv(prev, dtype={"game_id": str, "event_id": str})
+            have = set(zip(df.game_id, df.snapshot))
+            keep = old[[k not in have for k in zip(old.game_id, old.snapshot)]]
+            if len(keep):
+                df = pd.concat([df, keep[cols]], ignore_index=True)
+        except (ValueError, KeyError, pd.errors.EmptyDataError):
+            pass
     if len(df):
         df = df.sort_values(["game_date", "game_id", "snapshot", "stat", "player", "book", "line"]).reset_index(drop=True)
-    out = config.lines_path(start, end)
     out.parent.mkdir(parents=True, exist_ok=True)
+    gz = out.with_name(out.name + ".gz")
     df.to_csv(out, index=False)
+    if out.stat().st_size > config.MAX_PLAIN_CSV_BYTES:
+        df.to_csv(gz, index=False, compression="gzip")  # too big for git as plain text
+        out.unlink()
+    elif gz.exists():
+        gz.unlink()
     return df
 
 
 def load_csv(start: str, end: str) -> pd.DataFrame:
-    return pd.read_csv(config.lines_path(start, end), dtype={"game_id": str, "event_id": str})
+    f = config.lines_file(start, end)
+    if f is None:
+        raise FileNotFoundError(f"no lines file for {start}..{end}: run `bash run_backtest.sh --go` first")
+    return pd.read_csv(f, dtype={"game_id": str, "event_id": str})

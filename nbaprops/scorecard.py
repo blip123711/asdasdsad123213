@@ -25,6 +25,7 @@ from .util import expit, logit
 EDGE_BINS = [0.0, 0.02, 0.04, 0.06, 0.08, 0.12, 1.0]
 BET_THRESHOLDS = [0.03, 0.05, 0.08]
 BREAKEVEN_110 = 110 / 210  # 52.4%
+MATERIAL_CLV = 0.005       # closing-line moves smaller than this are not worth a headline
 
 
 # ------------------------------------------------------------- statistics
@@ -284,12 +285,13 @@ def verdict(info: dict, bets: pd.DataFrame, has_close: bool) -> list[str]:
         else:
             out.append(f"Betting every disagreement of {BET_THRESHOLDS[1]:.0%} or more returned {_signed(r['roi_avg'])} at average prices over {int(r['n'])} bets, which is not distinguishable from zero (range {_signed(r['roi_avg_lo'])} to {_signed(r['roi_avg_hi'])}).")
         if has_close and r.get("n_clv", 0) > 0:
-            if r["clv_lo"] > 0:
+            # a move must be both beyond noise and big enough to matter (half a point of probability)
+            if r["clv_lo"] > 0 and r["clv"] >= MATERIAL_CLV:
                 out.append(f"The market moved toward the model after bet time (by {_signed(r['clv'], 2)} on average), which is the strongest sign of real edge in a sample this size.")
-            elif r["clv_hi"] < 0:
+            elif r["clv_hi"] < 0 and r["clv"] <= -MATERIAL_CLV:
                 out.append(f"The market moved away from the model after bet time (by {_signed(r['clv'], 2)} on average): the closing line disagreed with these bets.")
             else:
-                out.append(f"The closing line did not move for or against these bets beyond noise ({_signed(r['clv'], 2)}).")
+                out.append(f"The closing line did not move meaningfully for or against these bets ({_signed(r['clv'], 2)} on average).")
     return out
 
 

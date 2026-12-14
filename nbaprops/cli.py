@@ -78,7 +78,7 @@ def cmd_pull(a) -> int:
         print(f"Calls that failed and will be retried on the next run ({len(st['errors'])}): " + "; ".join(st["errors"][:8]))
     if st["unmatched_games"]:
         print(f"Games the Odds API did not list ({len(st['unmatched_games'])}): " + "; ".join(st["unmatched_games"]))
-    print(f"Wrote {len(df):,} rows to {config.lines_path(a.start, a.end)}")
+    print(f"Wrote {len(df):,} rows to {config.lines_file(a.start, a.end)}")
     if st["stopped"]:
         print(f"STOPPED EARLY: {st['stopped']}")
         return 2

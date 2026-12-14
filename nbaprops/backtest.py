@@ -43,7 +43,8 @@ def fit_models(end: str | None = None, quiet: bool = False) -> tuple:
 def run(start: str = config.START, end: str = config.END, quiet: bool = False, fitted: tuple | None = None) -> dict:
     g, b, f, snaps, wf = fitted or fit_models(end, quiet)
     raw = lines.load_csv(start, end)
-    cons = market.attach_players(market.consensus(raw), b)
+    raw = market.attach_players(raw, b)
+    cons = market.consensus(raw)
     bet = cons[cons.snapshot == "bet"].copy()
     close = cons[cons.snapshot == "close"].copy()
     _log(f"[backtest] {len(raw)} line rows -> {len(bet)} bet-time props, {len(close)} closing props", quiet)
@@ -57,7 +58,7 @@ def run(start: str = config.START, end: str = config.END, quiet: bool = False, f
     win_keys = {(r.game_id, t) for r in win_games.itertuples() for t in (r.home, r.away)}
     listed: dict[tuple[str, str], set[str]] = {}
     for gid, team, pid in zip(bet.game_id, bet.team, bet.player_id):
-        if pid is not None and team:
+        if pd.notna(pid) and team:
             listed.setdefault((gid, team), set()).add(pid)
     inferred = {k: (features.infer_active(snaps.get(k, []), listed[k]) if k in listed else cf.get(k, set())) for k in win_keys}
     f_board = features.apply_absences(f_cf, snaps, inferred, only=win_keys)
@@ -97,10 +98,10 @@ def run(start: str = config.START, end: str = config.END, quiet: bool = False, f
 
     # ---- closing line ---------------------------------------------------
     if len(close):
-        c = close[["game_id", "stat", "player", "line", "p_mkt", "n_books"]].rename(
+        c = close[["game_id", "stat", "pkey", "line", "p_mkt", "n_books"]].rename(
             columns={"line": "close_line", "p_mkt": "p_close_raw", "n_books": "close_books"}
         )
-        p = p.merge(c, on=["game_id", "stat", "player"], how="left")
+        p = p.merge(c, on=["game_id", "stat", "pkey"], how="left")
         p["p_close"] = np.where(p.close_line == p.line, p.p_close_raw, np.nan)
         moved = p.close_line.notna() & (p.close_line != p.line)
         for s in features.STAT_COLS:

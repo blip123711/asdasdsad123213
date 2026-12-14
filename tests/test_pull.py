@@ -112,3 +112,40 @@ def test_key_never_appears_in_errors(monkeypatch):
     with pytest.raises(OddsApiError) as e:
         c._request("/v4/sports", {})
     assert "SECRETKEY123" not in str(e.value)
+
+
+def test_fresh_checkout_with_only_the_csv_does_not_pay_again(world):
+    import shutil
+
+    lines.pull("2026-11-13", "2026-11-13", MARKETS, SNAPS, ["us"], client=FakeClient(10_000))
+    before = lines.build_csv("2026-11-13", "2026-11-13", SNAPS)
+    shutil.rmtree(config.RAW_ODDS)  # what a new session sees: the committed CSV, no raw cache
+    assert lines.plan("2026-11-13", "2026-11-13", MARKETS, SNAPS, ["us"])["estimate"] == 0
+    c = FakeClient(10_000)
+    st = lines.pull("2026-11-13", "2026-11-13", MARKETS, SNAPS, ["us"], client=c)
+    assert st["spent"] == 0 and c.calls == []
+    after = lines.build_csv("2026-11-13", "2026-11-13", SNAPS)
+    assert len(after) == len(before) == 6
+
+
+def test_fresh_checkout_resumes_a_half_finished_pull(world):
+    import shutil
+
+    lines.pull("2026-11-13", "2026-11-13", MARKETS, SNAPS, ["us"], client=FakeClient(100 + 1 + 20 * 3 + 5))
+    lines.build_csv("2026-11-13", "2026-11-13", SNAPS)
+    shutil.rmtree(config.RAW_ODDS)
+    p = lines.plan("2026-11-13", "2026-11-13", MARKETS, SNAPS, ["us"])
+    assert p["estimate"] == 1 + 3 * 20  # the event list again (1 credit) and the three missing calls
+    st = lines.pull("2026-11-13", "2026-11-13", MARKETS, SNAPS, ["us"], client=FakeClient(10_000))
+    assert st["calls"] == 3 and st["spent"] == 61
+    assert len(lines.build_csv("2026-11-13", "2026-11-13", SNAPS)) == 6
+
+
+def test_oversized_lines_file_is_gzipped_and_still_resumes(world, monkeypatch):
+    lines.pull("2026-11-13", "2026-11-13", MARKETS, SNAPS, ["us"], client=FakeClient(10_000))
+    monkeypatch.setattr(config, "MAX_PLAIN_CSV_BYTES", 10)
+    lines.build_csv("2026-11-13", "2026-11-13", SNAPS)
+    f = config.lines_file("2026-11-13", "2026-11-13")
+    assert f.name.endswith(".csv.gz") and not config.lines_path("2026-11-13", "2026-11-13").exists()
+    assert len(lines.load_csv("2026-11-13", "2026-11-13")) == 6
+    assert lines.plan("2026-11-13", "2026-11-13", MARKETS, SNAPS, ["us"])["estimate"] == 0

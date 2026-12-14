@@ -7,18 +7,22 @@ import pandas as pd
 
 from .util import american_to_decimal, devig_over, match_player, norm_name
 
-KEY = ["snapshot", "game_id", "stat", "player"]
-META = ["game_date", "event_id", "commence_time", "home", "away", "snap_ts"]
+KEY = ["snapshot", "game_id", "stat", "pkey"]
+META = ["game_date", "event_id", "commence_time", "home", "away", "snap_ts", "player", "player_id", "team"]
 
 
 def consensus(lines: pd.DataFrame) -> pd.DataFrame:
     """One row per (snapshot, game, stat, player).
 
     The consensus line is the one most books hang (ties go to the line nearest
-    the median). `p_mkt` is the average no-vig P(over) across books at that
+    the median). `p_mkt` is the median no-vig P(over) across books at that
     line. Best and average prices are taken at that line only.
     """
     l = lines.dropna(subset=["over_price", "under_price"]).copy()
+    if "player_id" not in l.columns:
+        l["player_id"], l["team"] = None, ""
+    # books spell names differently; key each prop on the matched id where we have one
+    l["pkey"] = np.where(l.player_id.notna(), l.player_id.astype(object), "name:" + l.player.map(norm_name))
     if l.empty:
         return pd.DataFrame(columns=KEY + META + ["line", "p_mkt", "n_books", "n_books_any", "n_lines", "hold",
                                                   "best_over", "best_under", "avg_over", "avg_under", "best_over_book", "best_under_book"])
@@ -35,7 +39,7 @@ def consensus(lines: pd.DataFrame) -> pd.DataFrame:
 
     at = l.merge(modal[KEY + ["line"]], on=KEY + ["line"])
     agg = at.groupby(KEY + ["line"], as_index=False).agg(
-        p_mkt=("p_over_nv", "mean"), n_books=("book", "nunique"), hold=("hold", "mean"),
+        p_mkt=("p_over_nv", "median"), n_books=("book", "nunique"), hold=("hold", "mean"),
         best_over=("dec_over", "max"), best_under=("dec_under", "max"),
         avg_over=("dec_over", "mean"), avg_under=("dec_under", "mean"),
         **{c: (c, "first") for c in META},
@@ -46,38 +50,37 @@ def consensus(lines: pd.DataFrame) -> pd.DataFrame:
     return out.sort_values(["game_date", "game_id", "snapshot", "stat", "player"]).reset_index(drop=True)
 
 
-def attach_players(cons: pd.DataFrame, b: pd.DataFrame) -> pd.DataFrame:
+def attach_players(lines: pd.DataFrame, b: pd.DataFrame) -> pd.DataFrame:
     """Add `player_id` and `team` using rosters as they stood BEFORE each game.
 
     Matching against the game's own box score would leak: a player who had a
     line posted and was then scratched would silently vanish from the board.
     """
-    cons = cons.copy()
-    cons["player_id"] = None
-    cons["team"] = ""
-    if cons.empty:
-        return cons
+    lines = lines.drop(columns=["player_id", "team"], errors="ignore")
+    names_needed = lines[["game_date", "game_id", "home", "away", "player"]].drop_duplicates()
     bs = b.sort_values(["tip_utc", "game_id"])
-    for day, cd in cons.groupby("game_date"):
+    found = []
+    for day, nd in names_needed.groupby("game_date"):
         last = bs[bs.game_date < day].drop_duplicates("player_id", keep="last")
         by_team: dict[str, dict[str, str]] = {}
         for pid, name, team in zip(last.player_id, last.player, last.team):
             by_team.setdefault(team, {})[norm_name(name)] = pid
-        names = pd.Series(last.player.map(norm_name).to_numpy(), index=last.player_id.to_numpy())
-        uniq = names[~names.duplicated(keep=False)]
+        normed = pd.Series(last.player.map(norm_name).to_numpy(), index=last.player_id.to_numpy())
+        uniq = normed[~normed.duplicated(keep=False)]
         league = dict(zip(uniq.to_numpy(), uniq.index))
-        for (gid, home, away), cg in cd.groupby(["game_id", "home", "away"]):
+        for (gid, home, away), ng in nd.groupby(["game_id", "home", "away"]):
             cands = {**by_team.get(home, {}), **by_team.get(away, {})}
             team_of = {pid: home for pid in by_team.get(home, {}).values()}
             team_of.update({pid: away for pid in by_team.get(away, {}).values()})
-            for name in cg.player.unique():
+            for name in ng.player:
                 pid = match_player(name, cands) or league.get(norm_name(name))
-                if pid is None:
-                    continue
-                m = cg.index[cg.player == name]
-                cons.loc[m, "player_id"] = pid
-                cons.loc[m, "team"] = team_of.get(pid, "")
-    return cons
+                if pid is not None:
+                    found.append((gid, name, pid, team_of.get(pid, "")))
+    m = pd.DataFrame(found, columns=["game_id", "player", "player_id", "team"])
+    out = lines.merge(m, on=["game_id", "player"], how="left")
+    out["player_id"] = out.player_id.astype(object).where(out.player_id.notna(), None)
+    out["team"] = out.team.fillna("")
+    return out
 
 
 def side_prices(df: pd.DataFrame, side_over: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

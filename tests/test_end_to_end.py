@@ -39,6 +39,8 @@ def _run(kind, world, fitted, tmp_path, monkeypatch):
     if kind == "soft":      # a book that just posts trailing averages
         mkt = win[[f"base_{s}" for s in features.STAT_COLS]].rename(columns=lambda c: c.replace("base_", "mu_"))
         close = sharp
+    elif kind == "informed":  # a book with the model's own projection plus true injury news
+        mkt = close = sharp[[f"mu_{s}" for s in features.STAT_COLS]].copy()
     else:                   # a book that already knows part of the outcome
         mkt = sharp[[f"mu_{s}" for s in features.STAT_COLS]].copy()
         for s in features.STAT_COLS:
@@ -77,3 +79,18 @@ def test_sharp_market_is_detected_as_unbeatable(world, fitted, tmp_path, monkeyp
     assert info["model_ci"][0] <= 0, "model must not be credited with information it does not have"
     assert main.roi_avg < 0
     assert not any("knows something the market does not" in v for v in out["summary"]["verdict"])
+
+
+def test_better_informed_market_gives_no_false_edge(world, fitted, tmp_path, monkeypatch, capsys):
+    """The realistic trap: the book knows who is really out, the model has to infer it.
+    Every disagreement is then the model's own error, and the scorecard must not call it edge."""
+    res, out = _run("informed", world, fitted, tmp_path, monkeypatch)
+    info = out["summary"]["information_test"]
+    main = out["bets"][(out["bets"].threshold == 0.03) & (out["bets"].group == "all")].iloc[0]
+    with capsys.disabled():
+        print("\n\n===== INFORMED fake market (knows true injuries) =====")
+        print("\n".join(out["summary"]["verdict"]))
+        print(f"model weight {info['model_coef']:.2f} {np.round(info['model_ci'], 2)}, bets at 3%+: {int(main.n)}, ROI avg {main.roi_avg:+.3f} ({main.roi_avg_lo:+.3f} to {main.roi_avg_hi:+.3f})")
+    assert info["model_ci"][0] <= 0
+    assert main.n == 0 or main.roi_avg_lo < 0
+    assert not any("knows something the market does not" in v or "strongest sign" in v for v in out["summary"]["verdict"])
