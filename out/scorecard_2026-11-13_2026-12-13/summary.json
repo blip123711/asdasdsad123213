@@ -1,0 +1,96 @@
+{
+  "window": [
+    "2026-11-13",
+    "2026-12-13"
+  ],
+  "coverage": {
+    "games_in_window": 196,
+    "games_with_bet_lines": 196,
+    "games_with_close_lines": 196,
+    "books": [
+      "betmgm",
+      "betonlineag",
+      "betrivers",
+      "bovada",
+      "circasports",
+      "draftkings",
+      "fanatics",
+      "fanduel",
+      "williamhill_us"
+    ],
+    "line_rows": 171395
+  },
+  "props_by_status": {
+    "ok": 9333,
+    "void": 279
+  },
+  "props_scored": 9333,
+  "pushes": 0,
+  "calibration": {
+    "model": {
+      "n": 9333,
+      "brier": 0.2504753311310244,
+      "log_loss": 0.6947731402677999,
+      "ece": 0.03841913425004336
+    },
+    "market": {
+      "n": 9333,
+      "brier": 0.24602800086813872,
+      "log_loss": 0.6851096050405661,
+      "ece": 0.016958730347493723
+    }
+  },
+  "accuracy": {
+    "model_mae": 2.5537570871562068,
+    "market_mae": 2.5259041557434756
+  },
+  "information_test": {
+    "n": 9333,
+    "market_coef": 1.0933231367361227,
+    "market_ci": [
+      0.9273736765547006,
+      1.2610998505356155
+    ],
+    "model_coef": 0.09748575772380239,
+    "model_ci": [
+      -0.07168731832406887,
+      0.26402100318588734
+    ],
+    "p_model_coef_le_0": 0.1425
+  },
+  "absence_check": {
+    "rotation_players": 4829,
+    "status_right": 4335,
+    "new_out_actual": 336,
+    "new_out_caught": 69,
+    "called_out": 107,
+    "called_out_right": 69
+  },
+  "verdict": [
+    "No evidence the model knows anything the market doesn't: its disagreement carries a weight of 0.10 (95% range -0.07 to 0.26, which includes zero).",
+    "Betting every disagreement of 5% or more lost money at average prices: -5.3% over 4275 bets, and the range excludes zero.",
+    "The closing line did not move meaningfully for or against these bets (+0.31% on average)."
+  ],
+  "blend_weight_path": {
+    "2026-11-23": 0.04483943857445198,
+    "2026-11-24": 0.1086649313923857,
+    "2026-11-25": 0.10854817646006513,
+    "2026-11-27": 0.07961130364211758,
+    "2026-11-28": 0.08985026486220442,
+    "2026-11-29": 0.07082935318071763,
+    "2026-11-30": 0.09495128241907919,
+    "2026-12-01": 0.0896500081101884,
+    "2026-12-02": 0.0796093086411804,
+    "2026-12-03": 0.07422019274546839,
+    "2026-12-04": 0.057935164074623575,
+    "2026-12-05": 0.05889582299709377,
+    "2026-12-06": 0.06797113704248287,
+    "2026-12-07": 0.07904909438798562,
+    "2026-12-08": 0.07823096854453243,
+    "2026-12-10": 0.07587126154809085,
+    "2026-12-11": 0.06814997675490371,
+    "2026-12-12": 0.07312544118517719,
+    "2026-12-13": 0.07963550944719125
+  },
+  "unmatched_names": []
+}
