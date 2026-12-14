@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from . import config, espn
-from .oddsapi import OddsClient, OutOfBudget
+from .oddsapi import OddsApiError, OddsClient, OutOfBudget
 from .util import team_nick
 
 ET = ZoneInfo("America/New_York")
@@ -109,7 +109,9 @@ def pull(start: str, end: str, markets: list[str], snapshots: dict[str, int], re
     client = client or OddsClient()
     client.check()
     games = window_games(start, end)
-    stats = {"calls": 0, "skipped_cached": 0, "unmatched_games": [], "empty": 0, "stopped": None}
+    stats = {"calls": 0, "skipped_cached": 0, "unmatched_games": [], "empty": 0, "stopped": None, "errors": []}
+    worst = 10 * len(markets) * len(regions)
+    streak = 0  # consecutive failed calls
 
     def log(msg: str) -> None:
         print(msg, file=sys.stderr, flush=True)
@@ -137,11 +139,25 @@ def pull(start: str, end: str, markets: list[str], snapshots: dict[str, int], re
                         stats["skipped_cached"] += 1
                         continue
                     asked = _iso(tip - dt.timedelta(minutes=mins_before))
-                    data, cost = client.historical_event_odds(m["event_id"], asked, markets, regions)
+                    try:
+                        data, cost = client.historical_event_odds(m["event_id"], asked, markets, regions)
+                    except OutOfBudget:
+                        raise
+                    except OddsApiError as e:
+                        # one bad event must not sink the run; it is not cached, so a re-run retries it
+                        streak += 1
+                        stats["errors"].append(f"{day} {m['away']}@{m['home']} {snap}: {e}")
+                        log(f"[pull] {day} {m['away']}@{m['home']} {snap:5s} FAILED: {e}")
+                        if streak >= 5:
+                            raise OutOfBudget("stopping: 5 calls in a row failed, something is wrong") from None
+                        continue
+                    streak = 0
                     data["_meta"] = {"snapshot": snap, "asked": asked, "cost": cost, **m}
                     of.parent.mkdir(parents=True, exist_ok=True)
-                    of.write_text(json.dumps(data))
+                    of.write_text(json.dumps(data))  # keep what was paid for before any stop
                     stats["calls"] += 1
+                    if cost > worst:
+                        raise OutOfBudget(f"stopping: a call cost {cost} credits, more than the {worst} expected")
                     nbooks = len((data.get("data") or {}).get("bookmakers", []) or [])
                     stats["empty"] += int(nbooks == 0)
                     log(f"[pull] {day} {m['away']}@{m['home']} {snap:5s} books={nbooks:2d} cost={cost:3d} left={client.remaining}")

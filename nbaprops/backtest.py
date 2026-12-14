@@ -89,7 +89,7 @@ def run(start: str = config.START, end: str = config.END, quiet: bool = False, f
             p.loc[m, "p_model"] = dists[s].win_prob_over(p.loc[m, "mu"].to_numpy(), p.loc[m, "line"].to_numpy())
         m = (p.stat == s) & p.played
         if m.any():
-            p.loc[m, "mkt_mu"] = [dists[s].implied_mean(l, q) for l, q in zip(p.loc[m, "line"], p.loc[m, "p_mkt"])]
+            p.loc[m, "mkt_mu"] = dists[s].implied_means(p.loc[m, "line"].to_numpy(), p.loc[m, "p_mkt"].to_numpy())
     p["result"] = np.select(
         [~p.played, p.actual > p.line, p.actual < p.line], ["void", "over", "under"], default="push"
     )
@@ -106,7 +106,7 @@ def run(start: str = config.START, end: str = config.END, quiet: bool = False, f
         for s in features.STAT_COLS:
             m = moved & (p.stat == s)
             if m.any():
-                mu_c = np.array([dists[s].implied_mean(l, q) for l, q in zip(p.loc[m, "close_line"], p.loc[m, "p_close_raw"])])
+                mu_c = dists[s].implied_means(p.loc[m, "close_line"].to_numpy(), p.loc[m, "p_close_raw"].to_numpy())
                 p.loc[m, "p_close"] = dists[s].win_prob_over(mu_c, p.loc[m, "line"].to_numpy())
     else:
         p["close_line"] = np.nan

@@ -35,19 +35,21 @@ def write_fake_odds(raw_dir, games, f, market_mu, close_mu, dists, seed: int = 0
         for r in gd.itertuples():
             rows = f[(f.game_id == r.game_id) & (f.min_base >= 20) & (f.gp_total >= 5)]
             rows = rows[rows.index.isin(market_mu.index)]
+            names = rows.player.tolist()
             for snap, mus in (("bet", market_mu), ("close", close_mu)):
                 books = []
                 for bk in BOOKS:
                     markets = []
                     for s in features.STAT_COLS:
                         outs = []
-                        for i, x in rows.iterrows():
-                            mu = float(mus.loc[i, f"mu_{s}"]) * float(np.exp(rng.normal(0, 0.01)))
-                            line = float(dists[s].book_line(mu)[0])
-                            po = float(dists[s].p_over(mu, line)[0])
-                            outs.append({"name": "Over", "description": x.player, "price": _american(po * hold), "point": line})
-                            outs.append({"name": "Under", "description": x.player, "price": _american((1 - po) * hold), "point": line})
-                            n += 1
+                        if len(rows):
+                            mu = mus.loc[rows.index, f"mu_{s}"].to_numpy(float) * np.exp(rng.normal(0, 0.01, len(rows)))
+                            line = dists[s].book_line(mu)
+                            po = dists[s].p_over(mu, line)
+                            for name, l, q in zip(names, line, po):
+                                outs.append({"name": "Over", "description": name, "price": _american(q * hold), "point": float(l)})
+                                outs.append({"name": "Under", "description": name, "price": _american((1 - q) * hold), "point": float(l)})
+                                n += 1
                         markets.append({"key": STAT_TO_MARKET[s], "last_update": r.tip_utc, "outcomes": outs})
                     books.append({"key": bk, "title": bk, "markets": markets})
                 o = raw_dir / snap / f"evt{r.game_id}.json"

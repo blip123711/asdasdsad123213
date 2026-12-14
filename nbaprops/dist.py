@@ -102,6 +102,16 @@ class StatDist:
         dev = np.stack([np.abs(self.p_over(mu, cands[:, k]) - 0.5) for k in range(cands.shape[1])], axis=1)
         return cands[np.arange(len(mu)), dev.argmin(axis=1)]
 
+    def implied_means(self, line, p_over_target, lo: float = 0.05, hi: float = 90.0, iters: int = 32) -> np.ndarray:
+        """Vectorised `implied_mean`: bisection on every row at once."""
+        line, target = np.atleast_1d(np.asarray(line, float)), np.atleast_1d(np.asarray(p_over_target, float))
+        a, b = np.full(len(line), lo), np.full(len(line), hi)
+        for _ in range(iters):
+            mid = (a + b) / 2
+            below = self.win_prob_over(mid, line) < target
+            a, b = np.where(below, mid, a), np.where(below, b, mid)
+        return (a + b) / 2
+
     def implied_mean(self, line: float, p_over_target: float, lo: float = 0.05, hi: float = 90.0) -> float:
         """The mean at which this distribution gives a no-push P(over line) = target."""
         f = lambda m: float(self.win_prob_over(m, line)[0]) - p_over_target  # noqa: E731

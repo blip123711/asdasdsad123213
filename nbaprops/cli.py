@@ -74,6 +74,8 @@ def cmd_pull(a) -> int:
     df = lines.build_csv(a.start, a.end, snaps)
     print(f"Calls made: {st['calls']}  (already cached: {st['skipped_cached']}, empty: {st['empty']})")
     print(f"Credits spent this run: {st['spent']:,}   Credits left: {st['credits_left']:,}")
+    if st["errors"]:
+        print(f"Calls that failed and will be retried on the next run ({len(st['errors'])}): " + "; ".join(st["errors"][:8]))
     if st["unmatched_games"]:
         print(f"Games the Odds API did not list ({len(st['unmatched_games'])}): " + "; ".join(st["unmatched_games"]))
     print(f"Wrote {len(df):,} rows to {config.lines_path(a.start, a.end)}")
